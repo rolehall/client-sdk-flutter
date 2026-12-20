@@ -94,6 +94,13 @@ int? findTrackCodecPayload(Map<String, dynamic> media, String cid, String codec)
   return 0;
 }
 
+/// Whisper Hall: every payload type that [media] offers for [codec], in SDP order.
+@internal
+List<int> findTrackCodecPayloads(Map<String, dynamic> media, String codec) => [
+  for (final rtp in (media['rtp'] as List? ?? const []))
+    if ((rtp['codec'] as String?)?.toUpperCase() == codec.toUpperCase()) rtp['payload'] as int,
+];
+
 /// Cap on the start bitrate for a connection that took [connectionSetupTime] to set up.
 ///
 /// Connection setup time (signaling join plus ICE/DTLS) is the only network signal there is
@@ -440,7 +447,13 @@ class Transport extends Disposable {
             continue;
           }
           if (codecPayload > 0 && connectionStartBitrate != null) {
-            applyVideoStartBitrate(media, codecPayload, connectionStartBitrate);
+            // Whisper Hall: every payload of the codec, not only the first. H.264 is offered as
+            // several payloads (profiles, packetization modes) and the sender may use another one
+            // than the first, which then started at libwebrtc's 300 kbps and kept a 1080p screen
+            // at its small layer for 15 s or more (see third_party/livekit_client/WHISPER.md).
+            for (final payload in findTrackCodecPayloads(media, trackbr.codec)) {
+              applyVideoStartBitrate(media, payload, connectionStartBitrate);
+            }
             appliedVideoStartBitrate = true;
           }
           break;
